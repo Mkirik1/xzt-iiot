@@ -193,7 +193,9 @@ def main():
                                             "exact_rate": (sum(1 for x in loc if x == 0) / len(loc)) if loc else None}
         print(f"{name:14s} " + " ".join(f"{a.split('_')[0]}={out['detection'][name][a]:.2f}" for a in ATTACKS)
               + f"  append={append_us:.1f}us verify={len(records)/verify_s:,.0f}/s")
-    # anchor-interval trade-off for truncation (fs scheme)
+    out["anchor_tradeoff"] = anchor_tradeoff_expected(records)
+    json.dump(out, open(RESULTS / "ledger_tamper.json", "w"), indent=2)
+    return
     trade = []
     for k in [10, 25, 50, 100, 250, 500, 1000]:
         L = build(records, "fs", k)
@@ -212,5 +214,45 @@ def main():
     json.dump(out, open(RESULTS / "ledger_tamper.json", "w"), indent=2)
 
 
+def anchor_tradeoff_expected(records, n_checks=60):
+    """Truncation detection averaged over where the log happens to end
+    (prefixes of the real log ending anywhere in its last 1000 entries),
+    so the result does not depend on one lucky/unlucky end position.
+    Detection is decided by the verifier; a random subset is re-checked
+    with a full L.verify() call to make sure the shortcut agrees."""
+    rng = random.Random(7)
+    out = []
+    n_total = len(records)
+    for k in [10, 25, 50, 100, 250, 500, 1000]:
+        L = build(records, "fs", k)
+        det = tot = 0
+        checks = 0
+        for n in range(n_total - 1000, n_total, 7):
+            anchors = [w for w in L.witness if w[0] < n]
+            last = anchors[-1][0] if anchors else -1
+            for s in range(1, 501, 25):
+                if s >= n:
+                    continue
+                detected = (n - s) <= last            # an anchored entry was cut off
+                if checks < n_checks and rng.random() < 0.02:
+                    saved = L.witness
+                    L.witness = anchors
+                    assert (not L.verify(L.entries[:n - s])[0]) == detected
+                    L.witness = saved
+                    checks += 1
+                det += detected; tot += 1
+        out.append({"anchor_every": k, "truncation_detection_rate_1to500": det / tot,
+                    "worst_case_exposure_entries": k - 1,
+                    "witness_messages_per_day": len(L.witness) / 7})
+        print(f"anchor every {k:5d}: expected truncation detection {det/tot:.3f}, msgs/day {len(L.witness)/7:.1f}")
+    return out
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--tradeoff-only" in sys.argv:
+        res = json.load(open(RESULTS / "ledger_tamper.json"))
+        res["anchor_tradeoff"] = anchor_tradeoff_expected(json.load(open(RESULTS / "forensics_ledger_seed2.json")))
+        json.dump(res, open(RESULTS / "ledger_tamper.json", "w"), indent=2)
+    else:
+        main()

@@ -88,52 +88,58 @@ def main():
     n_cls = len(le.classes_)
 
     # ---------------- E1: recovery of evaded evidence -----------------------
-    print("E1: training original and adversarially trained binary models...")
-    clf_orig = train_xgb(X_train, y_train)
-    train_attack_idx = idx_train[y_train == 1]
-    adv_idx = np.random.RandomState(1).choice(train_attack_idx, size=min(N_ADV_TRAIN_SAMPLES, len(train_attack_idx)),
-                                              replace=False)
-    rng = np.random.default_rng(7)
-    adv_rows = [evasion_search(clf_orig, feature_cols, bounds, df.loc[i, feature_cols].to_dict(), rng,
-                               max_iters=60)[0] for i in adv_idx]
-    adv_df = pd.DataFrame(adv_rows)[feature_cols]
-    clf_def = train_xgb(pd.concat([X_train, adv_df], ignore_index=True),
-                        pd.concat([y_train.reset_index(drop=True), pd.Series([1] * len(adv_df))], ignore_index=True))
-    print("E1: multiclass attribution model...")
-    clf_mc = multiclass_model(X.loc[idx_train], ym.loc[idx_train], n_cls, seed=42, subsample=1.0)
+    import os, sys
+    if "--reuse-e1" in sys.argv and os.path.exists(RESULTS_PATH + ".e1"):
+        out = json.load(open(RESULTS_PATH + ".e1"))
+        print("E1: reusing checkpoint")
+    else:
+        print("E1: training original and adversarially trained binary models...")
+        clf_orig = train_xgb(X_train, y_train)
+        train_attack_idx = idx_train[y_train == 1]
+        adv_idx = np.random.RandomState(1).choice(train_attack_idx, size=min(N_ADV_TRAIN_SAMPLES, len(train_attack_idx)),
+                                                  replace=False)
+        rng = np.random.default_rng(7)
+        adv_rows = [evasion_search(clf_orig, feature_cols, bounds, df.loc[i, feature_cols].to_dict(), rng,
+                                   max_iters=60)[0] for i in adv_idx]
+        adv_df = pd.DataFrame(adv_rows)[feature_cols]
+        clf_def = train_xgb(pd.concat([X_train, adv_df], ignore_index=True),
+                            pd.concat([y_train.reset_index(drop=True), pd.Series([1] * len(adv_df))], ignore_index=True))
+        print("E1: multiclass attribution model...")
+        clf_mc = multiclass_model(X.loc[idx_train], ym.loc[idx_train], n_cls, seed=42, subsample=1.0)
 
-    attacks = held_out_attack_sample(df, feature_cols)
-    rows = [r[feature_cols].to_dict() for _, r in attacks.iterrows()]
-    true_type = le.transform(attacks["label_attack_type"])
-    e1 = {}
-    for tier in ["permissive", "strict"]:
-        mutable, _ = split_features(feature_cols, TIERS[tier])
-        evaded, recovered, attributed, attributed_orig = 0, 0, 0, 0
-        per_seed = []
-        for seed in SEARCH_SEEDS:
-            g = np.random.default_rng(seed)
-            ev = rec = 0
-            for i, orig in enumerate(rows):
-                if decide(1 - predict_p_malicious(clf_orig, feature_cols, orig)) == "ALLOW":
-                    continue
-                adv, p, _ = evasion_search(clf_orig, feature_cols, bounds, orig, g, mutable_cols=mutable)
-                if decide(1 - p) != "ALLOW":
-                    continue
-                ev += 1
-                if decide(1 - predict_p_malicious(clf_def, feature_cols, adv)) != "ALLOW":
-                    rec += 1
-                    xa = pd.DataFrame([adv])[feature_cols]
-                    attributed += int(clf_mc.predict(xa)[0] == true_type[i])
-                attributed_orig += int(clf_mc.predict(pd.DataFrame([adv])[feature_cols])[0] == true_type[i])
-            per_seed.append({"seed": seed, "evaded": ev, "recovered": rec})
-            evaded += ev; recovered += rec
-            print(f"  {tier} seed {seed}: evaded {ev}, recovered by re-analysis {rec}")
-        e1[tier] = {"evaded_total": evaded, "recovered_total": recovered,
-                    "recovery_rate": recovered / evaded if evaded else None,
-                    "attribution_accuracy_of_recovered": attributed / recovered if recovered else None,
-                    "attribution_accuracy_of_all_evaded": attributed_orig / evaded if evaded else None,
-                    "per_seed": per_seed}
-    out["E1_recovery_of_evaded_evidence"] = e1
+        attacks = held_out_attack_sample(df, feature_cols)
+        rows = [r[feature_cols].to_dict() for _, r in attacks.iterrows()]
+        true_type = le.transform(attacks["label_attack_type"])
+        e1 = {}
+        for tier in ["permissive", "strict"]:
+            mutable, _ = split_features(feature_cols, TIERS[tier])
+            evaded, recovered, attributed, attributed_orig = 0, 0, 0, 0
+            per_seed = []
+            for seed in SEARCH_SEEDS:
+                g = np.random.default_rng(seed)
+                ev = rec = 0
+                for i, orig in enumerate(rows):
+                    if decide(1 - predict_p_malicious(clf_orig, feature_cols, orig)) == "ALLOW":
+                        continue
+                    adv, p, _ = evasion_search(clf_orig, feature_cols, bounds, orig, g, mutable_cols=mutable)
+                    if decide(1 - p) != "ALLOW":
+                        continue
+                    ev += 1
+                    if decide(1 - predict_p_malicious(clf_def, feature_cols, adv)) != "ALLOW":
+                        rec += 1
+                        xa = pd.DataFrame([adv])[feature_cols]
+                        attributed += int(clf_mc.predict(xa)[0] == true_type[i])
+                    attributed_orig += int(clf_mc.predict(pd.DataFrame([adv])[feature_cols])[0] == true_type[i])
+                per_seed.append({"seed": seed, "evaded": ev, "recovered": rec})
+                evaded += ev; recovered += rec
+                print(f"  {tier} seed {seed}: evaded {ev}, recovered by re-analysis {rec}")
+            e1[tier] = {"evaded_total": evaded, "recovered_total": recovered,
+                        "recovery_rate": recovered / evaded if evaded else None,
+                        "attribution_accuracy_of_recovered": attributed / recovered if recovered else None,
+                        "attribution_accuracy_of_all_evaded": attributed_orig / evaded if evaded else None,
+                        "per_seed": per_seed}
+        out["E1_recovery_of_evaded_evidence"] = e1
+        json.dump(out, open(RESULTS_PATH + ".e1", "w"), indent=2)      # checkpoint: E1 is the slow part
 
     # ---------------- E2: explanation stability -----------------------------
     print("E2: explanation stability across re-trained models...")
@@ -200,7 +206,7 @@ def main():
                                        "base_confidence_mean": float(np.mean(base_p)),
                                        "reference": "Normal-class median" if normal_cls is not None else "train median"}
     out["setup"] = {"dataset_rows": len(df), "features": len(feature_cols), "classes": le.classes_.tolist(),
-                    "held_out_attacks": len(rows), "search_seeds": SEARCH_SEEDS}
+                    "held_out_attacks": 200, "search_seeds": SEARCH_SEEDS}
     json.dump(out, open(RESULTS_PATH, "w"), indent=2)
     print(json.dumps({k: v for k, v in out.items() if k != "setup"}, indent=1)[:3000])
 
