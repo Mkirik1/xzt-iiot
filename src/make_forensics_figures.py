@@ -121,23 +121,25 @@ def fig16():
     tiers = ["permissive", "strict"]
     ev = [e1[t]["evaded_total"] for t in tiers]
     rc = [e1[t]["recovered_total"] for t in tiers]
-    x = np.arange(2)
-    ax.bar(x - 0.19, ev, 0.36, color=GRAY, label="Evaded the live model (ALLOWed)")
-    ax.bar(x + 0.19, rc, 0.36, color=BLUE, label="Flagged on re-analysis of the ledger")
+    at = [round(e1[t]["attribution_accuracy_of_recovered"] * e1[t]["recovered_total"]) for t in tiers]
+    x, w = np.arange(2), 0.26
+    ax.bar(x - w, ev, w, color=GRAY, label="Evaded the live model (ALLOWed)")
+    ax.bar(x, rc, w, color=BLUE, label="Flagged as malicious on re-analysis")
+    ax.bar(x + w, at, w, color=ORANGE, label="... and attack type identified")
     for i, t in enumerate(tiers):
-        r = e1[t]["recovery_rate"]
-        ax.text(i + 0.19, rc[i] + max(ev) * 0.02, f"{r*100:.0f}%" if r is not None else "-", ha="center",
-                fontsize=8.5, color="#1e3a8a")
+        r, a = e1[t]["recovery_rate"], e1[t]["attribution_accuracy_of_recovered"]
+        ax.text(i, rc[i] + 8, f"{r*100:.1f}%", ha="center", fontsize=8.5, color="#1e3a8a")
+        ax.text(i + w, at[i] + 8, f"{a*100:.0f}%", ha="center", fontsize=8.5, color="#9a3412")
     ax.set_xticks(x, ["Permissive attacker", "Strict attacker\n(protocol-valid fields only)"])
-    ax.set_ylabel("Evasions (3 search seeds pooled)")
-    ax.set_title("(a) Recovering evidence of evaded attacks", fontsize=10)
-    ax.legend(frameon=False, fontsize=8, loc="upper right"); style(ax)
+    ax.set_ylabel("Evasions (3 search seeds pooled)"); ax.set_ylim(0, max(ev) * 1.12)
+    ax.set_title("(a) Re-analysing evaded evidence from the ledger", fontsize=10)
+    ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=1); style(ax)
     ax = axes[1]
     h = e2["jaccard_hist"]
     ax.bar(np.arange(10) / 10 + 0.05, np.array(h) / sum(h) * 100, 0.09, color=BLUE)
     ax.axvline(e2["top5_jaccard_mean"], color=ORANGE, ls="--", lw=1.2)
-    ax.text(e2["top5_jaccard_mean"], ax.get_ylim()[1] * 0.92, f" mean {e2['top5_jaccard_mean']:.2f}",
-            color=ORANGE, fontsize=8.5)
+    ax.text(e2["top5_jaccard_mean"] - 0.02, ax.get_ylim()[1] * 0.75, f"mean {e2['top5_jaccard_mean']:.2f}\n"
+            f"top-1 agree {e2['top1_agreement_mean']*100:.0f}%", color=ORANGE, fontsize=8.5, ha="right")
     ax.set_xlabel(f"Top-{e2['top_k']} feature overlap (Jaccard) between re-trained models")
     ax.set_ylabel("% of sample pairs")
     ax.set_title(f"(b) Explanation reproducibility ({e2['models']} models, {e2['n_samples']} attacks)",

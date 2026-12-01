@@ -44,6 +44,12 @@ STEPS = [
      ["python", "generalization_experiment.py"], "self_hardening"),
     ("Track 2 — generalization figure", ["python", "make_generalization_figure.py"], "self_hardening"),
     ("Track 2 — tests", ["python", "-m", "pytest", "tests/", "-v"], "self_hardening"),
+    ("Forensics — incident reconstruction from the evidence ledger (ICECC 2027)",
+     ["python", "forensics_experiment.py"], "self_hardening"),
+    ("Forensics — anti-forensic tampering of the evidence ledger", ["python", "src/ledger_tamper_experiment.py"]),
+    ("Forensics — ML evidence: re-analysis, explanation stability, faithfulness (real data)",
+     ["python", "src/forensic_ml_evidence.py"]),
+    ("Forensics — figures 13-16", ["python", "src/make_forensics_figures.py"]),
 ]
 
 
