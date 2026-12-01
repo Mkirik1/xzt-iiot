@@ -75,6 +75,12 @@ def clone(entries):
     return [Entry(e.index, e.ts, e.record, e.prev, e.tag) for e in entries]   # records shared; copy before editing
 
 
+def flip(e):
+    """Change the decision of one entry (a real edit, whatever it was)."""
+    e.record = dict(e.record)
+    e.record["decision"] = "ALLOW" if e.record["decision"] != "ALLOW" else "DENY"
+
+
 def attack(name, L, rng, incidents, keys):
     """Return (forged entries, true first tampered position or None)."""
     E = clone(L.entries)
@@ -102,8 +108,7 @@ def attack(name, L, rng, incidents, keys):
         k = rng.randint(1, 500)
         return E[:n - k], n - k
     if name == "A6_edit_rechain":
-        E[j].record = dict(E[j].record)
-        E[j].record["decision"] = "ALLOW"
+        flip(E[j])
         return rechain(L.scheme, E, j, None), j
     if name == "A7_erase_incident_rechain":
         inc = rng.choice(incidents)
@@ -113,8 +118,7 @@ def attack(name, L, rng, incidents, keys):
     if name == "A8_key_theft":
         t = rng.randrange(n // 2, n)            # compromise in the second half of the week
         j = rng.randrange(1, t)                 # rewrite evidence from before the theft
-        E[j].record = dict(E[j].record)
-        E[j].record["decision"] = "ALLOW"
+        flip(E[j])
         stolen = keys[t]
         # hmac: the stolen key IS the key of every entry. fs: the thief only
         # has K_t; the best they can do is use it from j on.
