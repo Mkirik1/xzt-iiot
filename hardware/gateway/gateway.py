@@ -8,7 +8,9 @@ from MEASURED attributes and asks the project's real PolicyEngine /
 TrustEngine (self_hardening/) for ALLOW / STEP_UP_AUTH / DENY /
 QUARANTINE, publishes the decision with its explanation, forwards the
 command to the pump only on ALLOW, and appends every decision to the
-same SHA-256 hash-chained audit log the rest of the project uses.
+forward-secure evidence ledger (src/forensic_ledger.py): each entry is
+HMAC-tagged with a key that evolves and is erased after use, and every 20
+entries an anchor goes to a separate witness file.
 
 Where each attribute comes from (all measured here, none simulated):
   identity_confidence,   token check against devices.yaml
@@ -61,9 +63,22 @@ from attributes import (AccessRequest, ContextAttributes, DeviceAttributes,  # n
 from policy_engine import PolicyEngine  # noqa: E402
 from trust_engine import TrustEngine, TrustWeights  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("audit_chain_hw", REPO / "src" / "audit_chain.py")
-_audit = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_audit)
+_spec = importlib.util.spec_from_file_location("forensic_ledger_hw", REPO / "src" / "forensic_ledger.py")
+_ledger = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_ledger)
+ANCHOR_EVERY = 20
+
+
+def load_or_create_key(path: Path) -> bytes:
+    """Initial ledger key K_0. Created once; hand a copy to the auditor
+    (the investigator needs it to verify) and keep it off the gateway in a
+    real deployment. The gateway itself only ever holds the evolved key."""
+    if path.exists():
+        return path.read_bytes()
+    import os
+    key = os.urandom(32)
+    path.write_bytes(key)
+    return key
 
 CONFIG = REPO / "self_hardening" / "config"
 RATE_WINDOW_S = 10.0
@@ -90,8 +105,10 @@ class Gateway:
         self.trust = TrustEngine(TrustWeights.from_yaml(str(CONFIG / "trust_weights.yaml")), ml_bridge=None)
         self.policy = PolicyEngine(str(CONFIG / "policies.yaml"), self.trust)
         self.seen = defaultdict(deque)          # device_id -> message timestamps
-        self.chain = _audit.HashChain()
         self.audit_path = audit_path
+        self.witness_path = audit_path.with_name(audit_path.stem + "_witness.json")
+        self.chain = _ledger.ForensicLedger("fs", key0=load_or_create_key(audit_path.with_name("ledger_key0.bin")),
+                                            anchor_every=ANCHOR_EVERY)
         # QUARANTINE is sticky: a device that failed the integrity check stays
         # blocked until an operator restarts the gateway, instead of being
         # re-evaluated (and possibly allowed) on its very next request.
@@ -176,9 +193,9 @@ class Gateway:
             "state": msg.get("state", "toggle"),
             "ts": round(now, 3),
         }
-        self.chain.add_record(out)
-        if len(self.chain.chain) % 10 == 0:
-            self.chain.save(str(self.audit_path))
+        self.chain.append(out, now)
+        if len(self.chain.entries) % 10 == 0:
+            self.chain.save(str(self.audit_path), str(self.witness_path))
         return out
 
 
@@ -233,8 +250,9 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        gw.chain.save(str(gw.audit_path))
-        print(f"Audit log saved: {gw.audit_path} ({len(gw.chain.chain)} blocks, valid={gw.chain.verify()})")
+        gw.chain.save(str(gw.audit_path), str(gw.witness_path))
+        print(f"Evidence ledger saved: {gw.audit_path} ({len(gw.chain.entries)} entries, "
+              f"valid={gw.chain.verify()[0]}, anchors={len(gw.chain.witness)})")
 
 
 if __name__ == "__main__":

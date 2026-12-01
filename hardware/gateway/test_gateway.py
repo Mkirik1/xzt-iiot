@@ -87,4 +87,4 @@ def test_enroll_records_firmware_only_with_valid_token(gw):
 def test_every_decision_is_in_a_valid_audit_chain(gw):
     for _ in range(3):
         ask(gw)
-    assert len(gw.chain.chain) == 4 and gw.chain.verify()   # genesis + 3
+    assert len(gw.chain.entries) == 3 and gw.chain.verify()[0]

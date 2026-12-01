@@ -26,6 +26,9 @@ __pycache__/
 # Hardware testbed runtime state (device-specific, regenerated on the bench)
 hardware/gateway/enrolled_firmware.yaml
 hardware/gateway/audit_chain.json
+hardware/gateway/audit_chain_witness.json
+hardware/gateway/ledger_key0.bin
+hardware/gateway/*.bin
 hardware/gateway/passwords.txt
 # Wokwi projects are generated per user prefix by hardware/wokwi/make_wokwi.py
 hardware/wokwi/sensor/
