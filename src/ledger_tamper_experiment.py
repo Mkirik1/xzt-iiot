@@ -43,6 +43,7 @@ from forensic_ledger import Entry, ForensicLedger, GENESIS_PREV, _payload, evolv
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 TRIALS = 100
+WITNESS_BEFORE = None      # set by A8: only anchors before the theft are trustworthy
 ANCHOR = 100
 CONFIGS = [("chain", None), ("chain", ANCHOR), ("hmac", None), ("fs", None), ("fs", ANCHOR)]
 ATTACKS = ["A1_edit", "A2_delete", "A3_insert", "A4_reorder", "A5_truncate",
@@ -121,8 +122,12 @@ def attack(name, L, rng, incidents, keys):
         flip(E[j])
         stolen = keys[t]
         # hmac: the stolen key IS the key of every entry. fs: the thief only
-        # has K_t; the best they can do is use it from j on.
-        return rechain(L.scheme, E, j, stolen), j
+        # has K_t; the best they can do is use it from j on. From t on the
+        # thief owns the gateway, so the log is judged only up to t and only
+        # anchors published BEFORE t are trusted (later ones the thief forged).
+        global WITNESS_BEFORE
+        WITNESS_BEFORE = t
+        return rechain(L.scheme, E[:t], j, stolen), j
     raise ValueError(name)
 
 
@@ -171,8 +176,14 @@ def main():
         for a in ATTACKS:
             det, loc = 0, []
             for _ in range(TRIALS):
+                global WITNESS_BEFORE
+                WITNESS_BEFORE = None
                 forged, j = attack(a, L, rng, incidents, keys)
+                full_witness = L.witness
+                if WITNESS_BEFORE is not None:
+                    L.witness = [w for w in full_witness if w[0] < WITNESS_BEFORE]
                 ok, bad, _ = L.verify(forged)
+                L.witness = full_witness
                 if not ok:
                     det += 1
                     if j is not None and bad is not None:
